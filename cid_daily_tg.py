@@ -2,7 +2,7 @@
 
 來源：1c7/chinese-independent-developer 主版面 README.md，每天一個「### YYYY 年 M 月 D 号添加」區塊。
 流程：抓 README → 找出尚未發送的「已結束日」（台北時間今天之前）→ 只把介紹文字簡轉繁（OpenCC s2twp）
-→ 建 Telegraph 全文頁 → 發頻道索引訊息（標題＋清單＋「閱讀全文」按鈕）→ 成功才寫回 state.json。無 LLM。
+→ 建 Telegraph 全文頁 → 發索引訊息（標題＋清單＋「看全文」按鈕）→ 成功才寫回 state.json。無 LLM。
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ AUTHOR_NAME = "中國獨立開發者日報"
 STATE_PATH = Path(__file__).with_name("state.json")
 TAIPEI = dt.timezone(dt.timedelta(hours=8))
 
-INDEX_MAX_ITEMS = 40  # 索引訊息最多列幾個產品
+INDEX_MAX_ITEMS = 8  # 索引訊息最多列幾個產品
 INDEX_TEASER = 26  # 索引每項摘要字數
 PAGE_LIMIT = 60000  # Telegraph 內容上限 64KB
 DESC_LIMIT = 600  # 單一項目介紹上限，超過截斷
@@ -177,7 +177,7 @@ def desc_segments(desc: str, limit: int = DESC_LIMIT) -> list[tuple[str, str | N
 def plain_teaser(desc: str) -> str:
     """索引訊息用的一句話摘要：純文字，取到第一個分句標點，過長截斷。"""
     text = "".join(t for t, _ in desc_segments(desc, 200)).strip()
-    text = re.split(r"[，；。,;]", text, maxsplit=1)[0].strip()
+    text = re.split(r"[，；。;]|,(?!\d)", text, maxsplit=1)[0].strip()
     return text[:INDEX_TEASER].rstrip() + ("…" if len(text) > INDEX_TEASER else "")
 
 
@@ -185,15 +185,23 @@ def day_title(day: Day) -> str:
     return f"中國獨立開發者日報 · {day.date.isoformat()}"
 
 
+def card(icon: str, name: str, title: str, body: str) -> str:
+    """訊息版型（三個日報共用同一種樣子）：【日報】圖示 標題／分隔線／內容／🕒 時間。body 須是已跳脫的 HTML。"""
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    return "\n".join([f"<b>【{name}】{icon} {html.escape(title, quote=False)}</b>", "━" * 10, body.strip(), "",
+                      f"🕒 {now:%m/%d %H:%M}"])
+
+
 def build_index_text(day: Day) -> str:
-    """頻道索引訊息（對標 ruanyf 週刊：標題＋清單＋「閱讀全文」按鈕）。"""
-    lines = [f"<b>🧑‍💻 {html.escape(day_title(day))}</b>", f"本日新增 {len(day.entries)} 個項目：", ""]
-    for e in day.entries[:INDEX_MAX_ITEMS]:
-        teaser = plain_teaser(e.desc)
-        lines.append(f"・{html.escape(e.name)}" + (f" — {html.escape(teaser)}" if teaser else ""))
+    """索引訊息：前幾個產品（名稱可點）＋一句介紹，其餘看全文。"""
+    lines = []
+    for i, e in enumerate(day.entries[:INDEX_MAX_ITEMS], 1):
+        lines.append(f'{i}. <a href="{html.escape(e.url, quote=True)}">{html.escape(to_tw(e.name))}</a>')
+        if teaser := plain_teaser(e.desc):
+            lines.append(f"　 {html.escape(teaser)}")
     if len(day.entries) > INDEX_MAX_ITEMS:
-        lines.append(f"…另 {len(day.entries) - INDEX_MAX_ITEMS} 個見全文")
-    return "\n".join(lines)
+        lines.append(f"…其餘 {len(day.entries) - INDEX_MAX_ITEMS} 個看全文")
+    return card("🧑‍💻", "獨立開發者", f"{day.date:%m/%d}・{len(day.entries)} 個新產品", "\n".join(lines))
 
 
 # ---------- Telegraph ----------
@@ -213,7 +221,7 @@ def _link(label: str, href: str) -> dict:
 
 def entry_nodes(e: Entry, desc_limit: int = DESC_LIMIT) -> list:
     icon = STATUS_ICON.get(e.status, "•")
-    nodes = [_node("h4", children=[f"{icon} ", _link(e.name, e.url)])]
+    nodes = [_node("h4", children=[f"{icon} ", _link(to_tw(e.name), e.url)])]
     if e.author:
         who = _link(e.author, e.author_url) if e.author_url else e.author
         nodes.append(_node("p", children=[_node("em", children=["作者：", who])]))
@@ -272,8 +280,8 @@ def telegram_send_index(bot_token: str, chat_id: str, day: Day, page_url: str) -
         "chat_id": chat_id,
         "text": build_index_text(day),
         "parse_mode": "HTML",
-        "reply_markup": json.dumps({"inline_keyboard": [[{"text": "閱讀全文", "url": page_url}]]}, ensure_ascii=False),
-        "link_preview_options": json.dumps({"url": page_url, "prefer_large_media": False}),
+        "reply_markup": json.dumps({"inline_keyboard": [[{"text": f"📖 看全部 {len(day.entries)} 個", "url": page_url}]]}, ensure_ascii=False),
+        "link_preview_options": json.dumps({"is_disabled": True}),
     }
     raw = _request(f"https://api.telegram.org/bot{bot_token}/sendMessage", data=urllib.parse.urlencode(params).encode(),
                    headers={"Content-Type": "application/x-www-form-urlencoded"}, label="telegram sendMessage")

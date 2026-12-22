@@ -60,8 +60,9 @@ def test_desc_truncates_outside_links():
 def test_index_text_escapes_and_lists():
     day = days()[0]
     text = m.build_index_text(day)
-    assert text.startswith("<b>🧑‍💻 中國獨立開發者日報 · 2026-10-22</b>") and "本日新增 3 個項目" in text
-    assert "・Voltip — 開源語音輸入工具" in text and "Weird &lt;b&gt;" in text
+    assert text.startswith("<b>【獨立開發者】🧑‍💻 10/22・3 個新產品</b>\n━")
+    assert "\n\n🕒 " in text
+    assert '1. <a href="https://v.app/">Voltip</a>\n　 開源語音輸入工具' in text and "Weird &lt;b&gt;" in text
     assert len(text) < 4096
 
 
@@ -69,7 +70,7 @@ def test_index_caps_items():
     day = m.Day(dt.date(2026, 10, 22), [m.Entry("white_check_mark", f"P{i}", f"https://p{i}.app", "介绍", "u", None)
                                        for i in range(60)])
     text = m.build_index_text(day)
-    assert text.count("・P") == m.INDEX_MAX_ITEMS and "另 20 個見全文" in text and len(text) < 4096
+    assert text.count(">P") == m.INDEX_MAX_ITEMS and "其餘 52 個看全文" in text and len(text) < 4096
 
 
 def test_page_nodes_and_size_guard():
@@ -99,3 +100,12 @@ def test_keepalive_due():
     assert m.keepalive_due({}, t)
     assert not m.keepalive_due({"last_checked": "2026-10-10"}, t)
     assert m.keepalive_due({"last_checked": "2026-09-20"}, t)
+
+
+def test_teaser_keeps_thousands_separator():
+    assert m.plain_teaser("从 1,000 个品牌找同款，免费") == "從 1,000 個品牌找同款"
+
+
+def test_product_name_converted_in_index_and_page():
+    day = m.Day(dt.date(2026, 10, 22), [m.Entry("white_check_mark", "免费额度雷达", "https://a.app", "介绍", "u", None)])
+    assert "免費額度雷達" in m.build_index_text(day) and "免費額度雷達" in m.serialize_page(day)
